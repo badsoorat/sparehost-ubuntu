@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.badsoorat.sparehost</id>
+  <name>Sparehost</name>
+  <summary>Run spare computers inside this one</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.badsoorat">
+    <name>badsoorat</name>
+  </developer>
+  <description>
+    <p>Sparehost makes and runs virtual machines: separate desktops and phones, each in its own tab.</p>
+    <p>A new machine sets itself up, with no installer screens. Scripts and agents can make and use machines too, with the sparehost command.</p>
+  </description>
+  <launchable type="desktop-id">io.github.badsoorat.sparehost.desktop</launchable>
+  <provides>
+    <binary>sparehost</binary>
+  </provides>
+  <url type="homepage">https://github.com/badsoorat/sparehost-ubuntu</url>
+  <url type="bugtracker">https://github.com/badsoorat/sparehost-ubuntu/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

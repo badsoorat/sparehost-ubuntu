@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+<policyconfig>
+  <vendor>Sparehost</vendor>
+  <vendor_url>https://github.com/badsoorat/sparehost-ubuntu</vendor_url>
+  <icon_name>io.github.badsoorat.sparehost</icon_name>
+  <!-- The person at this computer may run this one program without a password. It installs nothing but a newer Sparehost
+       that carries the update key's signature. -->
+  <action id="io.github.badsoorat.sparehost.install-update">
+    <description>Install an update of Sparehost</description>
+    <message>Authentication is required to install an update of Sparehost</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/sparehost/install-update</annotate>
+  </action>
+</policyconfig>

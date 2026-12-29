@@ -1,0 +1,2 @@
+# The .NET runtime comes from Microsoft as it is, with its own zlib-ng in it (Ubuntu's zlib has another interface).
+sparehost: embedded-library zlib [usr/lib/sparehost/libSystem.IO.Compression.Native.so]

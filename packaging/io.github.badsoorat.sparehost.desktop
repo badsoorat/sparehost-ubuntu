@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Sparehost
+GenericName=Virtual Machines
+Comment=Run separate Ubuntu and Windows desktops, and Android phones, on this computer
+Exec=sparehost
+Icon=io.github.badsoorat.sparehost
+Terminal=false
+Categories=System;Emulator;
+Keywords=virtual machine;vm;ubuntu;windows;android;emulator;qemu;
+StartupNotify=true
+StartupWMClass=io.github.badsoorat.sparehost

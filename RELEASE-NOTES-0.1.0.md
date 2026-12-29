@@ -1,0 +1,7 @@
+- First release of Sparehost for Ubuntu 24.04 and 26.04, for Arm and for Intel/AMD computers.
+- Ubuntu machines: pick 26.04 or 24.04, press Create; it installs by itself and signs in.
+- Android phones on Intel/AMD computers, with Google's own emulator. Windows 11 machines from your own disc file.
+- One window with a tab per machine, and the same `sparehost` commands as the Mac app.
+- Per machine: shared clipboard, sound, microphone (off until you turn it on), memory and storage.
+- Updates are checked once a day and installed when you quit. Each one is signed.
+- Tested on one Arm computer only. Intel/AMD, Android and Windows were built but never run: see "What was tested" in the README.

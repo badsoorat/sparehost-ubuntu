@@ -1,0 +1,105 @@
+#!/bin/sh
+# install-update PACKAGE SIGNATURE
+#
+# Installs an update of Sparehost. polkit lets the person at this computer run it as root without a password, so it believes
+# nothing it is given: whoever calls it may be hostile. It copies both files to a place only root can reach, and only then
+# looks at them. It installs the copy if the update key signed it, and it is Sparehost, for this computer, and newer.
+# Anything else is refused with one line. Exit codes: 0 installed, 75 not now (Sparehost is still running), 1 refused.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+export PATH LC_ALL
+umask 077
+cd /
+
+KEY=/usr/share/sparehost/update-key.pem
+PROGRAM=/usr/lib/sparehost
+ROOM=/var/cache/sparehost
+LOG=$ROOM/last-install.log
+MOST_MB=512   # UpdateFeed.MostBytes in the app is the same
+
+refuse() { echo "install-update: $1" >&2; exit "${2:-1}"; }
+
+[ "$(id -u)" = 0 ] || refuse "This runs as root only."
+[ $# = 2 ] || refuse "It takes a package and its signature, nothing else."
+for path in "$1" "$2"; do
+    case $path in /*) ;; *) refuse "Both paths have to be whole ones, from /." ;; esac
+done
+
+# The files are read as the person who asked, so root never opens a path of theirs. From sudo there is no such person.
+reader=
+if [ -n "${PKEXEC_UID:-}" ]; then
+    case $PKEXEC_UID in *[!0-9]*) refuse "Who asked isn't clear." ;; esac
+    reader="setpriv --reuid=$PKEXEC_UID --regid=$(id -g "$PKEXEC_UID") --clear-groups --no-new-privs --"
+fi
+
+install -d -m 700 -o root -g root "$ROOM"
+exec 9>"$ROOM/lock"
+flock -n 9 || refuse "Another update is being installed." 75
+
+room=$(mktemp -d "$ROOM/update.XXXXXXXXXX")
+trap 'rm -rf "${room:?}"' EXIT
+trap 'exit 1' HUP INT TERM
+
+# copy FROM TO MEGABYTES WHAT: no links, no waiting on pipes or devices, never more than it should be. The reader only gets a
+# pipe; the copy itself is open in root's hands alone, so nothing of the caller's can change it afterwards.
+copy() {
+    { $reader dd if="$1" iflag=nofollow,nonblock,fullblock bs=1M count=$(($3 + 1)) 2>/dev/null 9>&- || :; } \
+        | timeout 120 head -c $((($3 + 1) * 1048576)) >"$2" || refuse "Reading the files took too long."
+    [ -s "$2" ] || refuse "The $4 can't be read, or is a link."
+    [ "$(stat -c %s "$2")" -le $(($3 * 1048576)) ] || refuse "The $4 is too large."
+}
+package=$room/sparehost.deb signature=$room/signature
+copy "$2" "$signature" 1 signature
+[ "$(stat -c %s "$signature")" = 64 ] || refuse "The signature isn't one."
+copy "$1" "$package" "$MOST_MB" package
+
+# From here on only the copies count.
+env -i PATH="$PATH" openssl pkeyutl -verify -pubin -inkey "$KEY" -rawin -in "$package" -sigfile "$signature" >/dev/null 2>&1 \
+    || refuse "The signature doesn't match. This isn't an update from Sparehost's maker."
+
+field() { dpkg-deb -f "$package" "$1" 2>/dev/null || refuse "This isn't a package."; }
+name=$(field Package)
+kind=$(field Architecture)
+new=$(field Version)
+[ "$name" = sparehost ] || refuse "The package isn't Sparehost."
+[ "$kind" = "$(dpkg --print-architecture)" ] || refuse "The package is for another kind of computer."
+case $new in ''|*[!0-9.]*) refuse "The package's version isn't one of Sparehost's." ;; esac
+installed=$(dpkg-query -W -f '${db:Status-Status} ${Version}' sparehost 2>/dev/null) || refuse "Sparehost isn't installed."
+case $installed in 'installed '*) installed=${installed#installed } ;; *) refuse "Sparehost isn't installed completely." ;; esac
+dpkg --compare-versions "$new" gt "$installed" || refuse "Version $new isn't newer than the installed $installed."
+
+# The app that asked is about to end. Any other running Sparehost, anybody's, still needs the files this replaces.
+running() { [ -n "$(find /proc/[0-9]* -maxdepth 1 -name exe -lname "$PROGRAM/*" -print -quit 2>/dev/null)" ]; }
+tries=60
+while running; do
+    tries=$((tries - 1))
+    [ $tries -gt 0 ] || refuse "Sparehost is still running. The update waits for the next time it quits." 75
+    sleep 1
+done
+
+# apt-get runs as a service of the system: logging out ends everything of the person's, and must not end it half way.
+# It cleans up by itself, in case nobody is here any more to do it.
+# shellcheck disable=SC2016
+INSTALL='
+apt() {
+    env -i PATH="$PATH" LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive apt-get -q -y -o DPkg::Lock::Timeout=300 \
+        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"
+}
+get() { apt install --no-install-recommends --no-remove "$1/sparehost.deb"; }
+umask 022
+code=0
+{ get "$1" || { apt update; get "$1"; }; } </dev/null >"$2" 2>&1 || code=$?
+rm -rf "${1:?}"
+exit $code
+'
+trap - EXIT HUP INT TERM
+code=0
+if [ -d /run/systemd/system ]; then
+    systemd-run --quiet --wait --collect --unit=sparehost-update --description="Installing an update of Sparehost" \
+        --expand-environment=no --setenv=PATH="$PATH" -- /bin/sh -c "$INSTALL" sh "$room" "$LOG" || code=$?
+else
+    /bin/sh -c "$INSTALL" sh "$room" "$LOG" || code=$?
+fi
+rm -rf "${room:?}"
+[ "$code" = 0 ] || { tail -n 20 "$LOG" >&2 || :; refuse "Ubuntu's installer couldn't install version $new. $LOG says why."; }
+echo "Sparehost $new is installed."

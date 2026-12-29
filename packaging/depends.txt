@@ -1,0 +1,42 @@
+# What the package needs, one per line. This is the only place: scripts/build-deb.sh reads it.
+# Every name exists in Ubuntu 24.04 and 26.04. "arm64:" or "amd64:" in front means only there; "recommends:" is not required.
+# Updates install with --no-install-recommends, so what a new version really needs goes here without "recommends:".
+
+# The window
+libgtk-4-1 (>= 4.14)
+libadwaita-1-0 (>= 1.5)
+
+# The machines: QEMU with KVM, its firmware, and its sound and picture modules (QEMU itself only recommends those)
+arm64: qemu-system-arm (>= 1:8.2)
+arm64: qemu-efi-aarch64
+amd64: qemu-system-x86 (>= 1:8.2)
+amd64: ovmf
+qemu-utils
+qemu-system-gui
+qemu-system-modules-opengl
+
+# Windows machines: the security chip (TPM 2.0) that Windows 11 asks for
+swtpm
+
+# What the .NET inside Sparehost uses from the system
+libc6 (>= 2.27)
+libgcc-s1
+libstdc++6
+libssl3t64 | libssl3
+libgssapi-krb5-2
+zlib1g
+ca-certificates
+tzdata
+
+# Updates: checking a signature, the root helper, and a place for it to run (systemd-run)
+openssl (>= 3.0)
+pkexec
+polkitd
+systemd
+
+# Android phones: adb, and what Google's emulator loads (it exists for Intel and AMD computers only)
+recommends: adb
+amd64: libx11-6
+amd64: libxext6
+amd64: libgbm1
+amd64: libpulse0
