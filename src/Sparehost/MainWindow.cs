@@ -170,7 +170,7 @@ public sealed class MainWindow
         // A narrow window has room for the machine's name or this button, and the main menu has it too.
         add.Visible = front is null || !narrow;
         switches.Visible = front is not null && !narrow;
-        fullScreen.Visible = front is not null && !narrow;
+        fullScreen.Visible = front is { HasScreen: true } && !narrow;
         machineMenu.Visible = front is not null;
         if (front is not null) machineMenu.MenuModel = front.Menu;
         foreach (var (page, _) in open.Values) page.ShowBar(narrow, !window.IsFullscreen() || services.Settings.KeepToolbarInFullScreen);
@@ -216,7 +216,7 @@ public sealed class MainWindow
         Add("preferences", () => new PreferencesDialog(services, this).Present(window));
         Add("shortcuts", () => Dialogs.Shortcuts(window));
         Add("about", () => Dialogs.About(window, services));
-        Add("fullscreen", () => { if (window.IsFullscreen()) window.Unfullscreen(); else if (Front is not null) window.Fullscreen(); });
+        Add("fullscreen", () => { if (window.IsFullscreen()) window.Unfullscreen(); else if (Front is { HasScreen: true }) window.Fullscreen(); });
         Add("close-tab", () => { if (Front is null) window.Close(); else tabs.ClosePage(tabs.SelectedPage!); });
         Add("close-this-tab", () => { if ((menuTab ?? tabs.SelectedPage) is { } page) tabs.ClosePage(page); });
     }
@@ -290,9 +290,16 @@ public sealed class MainWindow
         }
     }
 
+    static string AskedToShutDown(GuestOS os) => os switch
+    {
+        GuestOS.MacOS => $"{Words.Tool(os)} asks macOS to shut down, and turns it off if that takes more than 90 seconds. If macOS asks anything first, you'll see it in {Words.Tool(os)}'s own window.",
+        GuestOS.IOS => $"It shuts down by itself, as from its own menu. {Words.Tool(os)}'s own window closes then.",
+        _ => "It shuts down by itself, as from its own menu. If it asks anything first, you'll see it in its tab.",
+    };
+
     async Task<bool> ConfirmShutDown(LibraryEntry entry)
     {
-        var dialog = Ui.Question($"Shut Down “{Words.Title(entry.Machine)}”?", "It shuts down by itself, as from its own menu. If it asks anything first, you'll see it in its tab.", "_Shut Down", byReturn: false);
+        var dialog = Ui.Question($"Shut Down “{Words.Title(entry.Machine)}”?", AskedToShutDown(entry.Machine.Guest), "_Shut Down", byReturn: false);
         var never = Gtk.CheckButton.NewWithMnemonic("_Don't ask again");
         never.Halign = Gtk.Align.Center;
         dialog.ExtraChild = never;
@@ -325,7 +332,7 @@ public sealed class MainWindow
         list.AddCssClass("boxed-list");
         list.SelectionMode = Gtk.SelectionMode.None;
         list.Append(row);
-        var dialog = Ui.Question($"Rename “{Words.Title(entry.Machine)}”", $"The name its tab shows. Leave it empty to show its system (“{Words.Usual(entry.Machine.Guest, entry.Machine.DeviceName)}”).", "_Rename", Adw.ResponseAppearance.Suggested);
+        var dialog = Ui.Question($"Rename “{Words.Title(entry.Machine)}”", $"The name its tab shows. Leave it empty to show its system (“{Words.Unnamed(entry.Machine)}”).", "_Rename", Adw.ResponseAppearance.Suggested);
         dialog.ExtraChild = list;
         dialog.SetFocus(row);
         if (await Ui.AskAsync(window, dialog) != "act") return;
@@ -342,7 +349,9 @@ public sealed class MainWindow
     {
         if (Entry(name) is not { } entry) return;
         var called = Words.Title(entry.Machine);
-        var dialog = Ui.Question($"Delete “{called}”?", "Its disk and everything in it are deleted: its files, apps and settings. This can't be undone.", "_Delete", Adw.ResponseAppearance.Destructive);
+        var dialog = Ui.Question($"Delete “{called}”?", entry.Machine.Guest == GuestOS.IOS && !services.Apple.IsInside(entry.Machine)
+            ? $"It is taken out of Sparehost. The phone itself stays in {Words.Tool(GuestOS.IOS)}, and you can link it again."
+            : "Its disk and everything in it are deleted: its files, apps and settings. This can't be undone.", "_Delete", Adw.ResponseAppearance.Destructive);
         if (await Ui.AskAsync(window, dialog) != "act") return;
         try
         {
@@ -415,15 +424,17 @@ public sealed class MainWindow
     /// </summary>
     void Ready(Machine machine)
     {
+        // These run in another program's window, and macOS still has to be installed by hand: the person starts them.
+        var starts = !Words.HasOwnWindow(machine.Guest);
         var text = $"“{Words.Title(machine)}” is ready";
         if (!window.IsActive && window.Application is { } app)
         {
             var note = Gio.Notification.New(text);
-            note.SetBody("It is set up, and it is starting now");
+            note.SetBody(starts ? "It is set up, and it is starting now" : machine.Guest == GuestOS.MacOS ? "Start it to install macOS in it" : "Start it when you want to use it");
             app.SendNotification("ready-" + machine.Name, note);
         }
         else Toast(text);
-        Start(machine.Name, toFront: Front is null);
+        if (starts) Start(machine.Name, toFront: Front is null); else Open(machine.Name, toFront: Front is null);
     }
 
     public void ScreenshotSaved(string path)

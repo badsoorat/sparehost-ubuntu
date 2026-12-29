@@ -27,6 +27,20 @@ public static class Ui
         return button;
     }
 
+    /// <summary>Copies a text; its picture says for a moment that it did.</summary>
+    public static Gtk.Button CopyButton(string text)
+    {
+        var button = IconButton("edit-copy-symbolic", "Copy", flat: true);
+        button.Valign = Gtk.Align.Center;
+        button.OnClicked += (_, _) =>
+        {
+            button.GetClipboard().SetText(text);
+            button.IconName = "object-select-symbolic";
+            GLib.Functions.TimeoutAdd(0, 1500, () => { button.IconName = "edit-copy-symbolic"; return false; });
+        };
+        return button;
+    }
+
     public static Gtk.Label Label(string text, params string[] styles)
     {
         var label = Gtk.Label.New(text);

@@ -179,6 +179,8 @@ static class Style
         .machine-picture.dimmed { opacity: 0.6; }
         .kind-tile { padding: 12px 3px; border-radius: 12px; font-weight: normal; }
         flowboxchild.kind { padding: 0; }
+        .kind-tile.not-here image, .kind-tile.not-here .heading { opacity: 0.4; }
+        .tag { padding: 2px 8px; border-radius: 99px; background-color: alpha(currentColor, 0.1); }
         .kind-tile:checked { background: @card_bg_color; box-shadow: inset 0 0 0 2px @accent_bg_color; }
         .kind-tile:checked image { color: @accent_color; }
         levelbar.space trough > block.filled { background-color: @accent_bg_color; }

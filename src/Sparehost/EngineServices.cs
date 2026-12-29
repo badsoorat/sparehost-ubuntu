@@ -1,5 +1,6 @@
 using Sparehost.Engine;
 using Sparehost.Engine.Android;
+using Sparehost.Engine.Apple;
 using Sparehost.Engine.Qemu;
 
 namespace Sparehost.App;
@@ -13,7 +14,11 @@ sealed class EngineSizes(HostServices host, Library library, AndroidDesk desk) :
 
     HostInfo Info => host.Info;
     long Free => DiskSpace.Free(host.Store.Root);
-    SizeRange Cores(int recommended) => new(2, Math.Max(2, Info.Cores), recommended);
+    SizeRange Cores(GuestOS os, int recommended)
+    {
+        var least = ResourcePlan.NeedsOf(os, Info).MinimumCores;
+        return new(least, Math.Max(least, Info.Cores), recommended);
+    }
 
     long Download(GuestOS os, string? version, bool discIsHere) => os switch
     {
@@ -31,12 +36,12 @@ sealed class EngineSizes(HostServices host, Library library, AndroidDesk desk) :
         var sizes = ResourcePlan.NewSizes(os, plan.FreeDiskBytes);
         // A phone's download unpacks to about twice its size, so its kind asks for more room than the others; say the same here.
         var phone = os == GuestOS.Android && plan.DownloadBytes > 0;
-        var needed = phone ? Sparehost.Engine.Android.AndroidEmulator.Needs(plan.DownloadBytes) : plan.NeededBytes;
-        return new SizePlan(Cores(plan.Cores), new(least, most, plan.MemoryGiB), new(sizes.FirstOrDefault(plan.DiskGiB), sizes.LastOrDefault(plan.DiskGiB), plan.DiskGiB))
+        var needed = phone ? AndroidEmulator.Needs(plan.DownloadBytes) : os == GuestOS.MacOS ? MacChecks.LeastFreeBytes : plan.NeededBytes;
+        return new SizePlan(Cores(os, plan.Cores), new(least, most, plan.MemoryGiB), new(sizes.FirstOrDefault(plan.DiskGiB), sizes.LastOrDefault(plan.DiskGiB), plan.DiskGiB))
         {
             DownloadBytes = plan.DownloadBytes, NeededBytes = needed, FreeBytes = plan.FreeDiskBytes,
             DiskWarning = plan.DiskWarning, MemoryWarning = plan.MemoryWarning,
-            Blocked = phone ? plan.FreeDiskBytes < needed : plan.Disk == ResourcePlan.DiskStatus.NotEnough,
+            Blocked = phone || os == GuestOS.MacOS ? plan.FreeDiskBytes < needed : plan.Disk == ResourcePlan.DiskStatus.NotEnough,
         };
     }
 
@@ -44,7 +49,7 @@ sealed class EngineSizes(HostServices host, Library library, AndroidDesk desk) :
     {
         var plan = ResourcePlan.For(machine.Guest, Info, host.Store);
         var (least, most) = ResourcePlan.MemoryRange(machine.Guest, Info.MemoryBytes);
-        return new SizePlan(Cores(plan.Cores), new(Math.Min(least, machine.MemoryGiB), Math.Max(most, machine.MemoryGiB), ResourcePlan.RecommendedMemory(machine.Guest, Info)),
+        return new SizePlan(Cores(machine.Guest, plan.Cores), new(Math.Min(least, machine.MemoryGiB), Math.Max(most, machine.MemoryGiB), ResourcePlan.RecommendedMemory(machine.Guest, Info)),
             new(machine.DiskGiB, ResourcePlan.RaisedSizes(machine.Guest, machine.DiskGiB, Free)[^1], machine.DiskGiB));
     }
 
@@ -79,6 +84,7 @@ sealed class EngineCatalog(AndroidDesk desk) : ICatalog
     {
         GuestOS.Ubuntu => [.. UbuntuRelease.All.Select(release => new VersionChoice(release.Version, release.Title, release == UbuntuRelease.Newest))],
         GuestOS.Android => [.. desk.Versions.Select(version => new VersionChoice(version.Name, version.Title, version == desk.Recommended))],
+        GuestOS.MacOS => [.. MacOffer.Releases.Select(release => new VersionChoice(release.Word, release.Title, release == MacOffer.Releases[0]))],
         _ => [],
     };
     public IReadOnlyList<string> Phones => [.. AndroidDesk.Devices.Select(device => device.Name)];

@@ -1,10 +1,12 @@
 using Sparehost.Engine;
+using Sparehost.Engine.Apple;
 
 namespace Sparehost.App;
 
 /// <summary>
 /// A machine's tab: its screen while it runs, a spinner while it starts, and a page with Start while it is off. Its actions
 /// ("machine.sound", "machine.shut-down"...) are what the header bar, the bottom bar and the menu press.
+/// A macOS or iPhone machine has no screen here: its page says whose window it is in, and what is left to do.
 /// </summary>
 public sealed class MachinePage
 {
@@ -22,7 +24,8 @@ public sealed class MachinePage
     readonly MainWindow window;
     readonly Gtk.Stack stack = Gtk.Stack.New();
     readonly ScreenView screen = new();
-    readonly Adw.StatusPage off = Adw.StatusPage.New(), starting = Adw.StatusPage.New();
+    readonly Adw.StatusPage off = Adw.StatusPage.New(), starting = Adw.StatusPage.New(), elsewhere = Adw.StatusPage.New();
+    readonly List<ToDoList> toDo = [];
     readonly Gtk.Button start;
     readonly Adw.Banner slow = Adw.Banner.New("");
     readonly Adw.ToolbarView frame = Adw.ToolbarView.New();
@@ -42,7 +45,7 @@ public sealed class MachinePage
         off.IconName = Words.Icon(entry.Machine.Guest);
         start = Ui.TextButton("_Start", Start, "pill", "suggested-action");
         start.Halign = Gtk.Align.Center;
-        off.Child = start;
+        off.Child = HasScreen ? start : UnderStatus(start);
         // Gtk.Spinner, not Adw.Spinner: that one needs a newer libadwaita than Ubuntu 24.04 has.
         var spinner = Gtk.Spinner.New();
         spinner.Spinning = true;
@@ -57,6 +60,17 @@ public sealed class MachinePage
         stack.AddNamed(off, "off");
         stack.AddNamed(starting, "starting");
         stack.AddNamed(place, "screen");
+        if (!HasScreen)
+        {
+            elsewhere.IconName = Words.Icon(entry.Machine.Guest);
+            foreach (var status in new[] { off, elsewhere }) status.AddCssClass("compact");   // the steps under it need the room
+            var buttons = Gtk.Box.New(Gtk.Orientation.Horizontal, 12);
+            buttons.Halign = Gtk.Align.Center;
+            buttons.Append(Ui.TextButton("Shut _Down…", () => window.ShutDown(Machine.Name), "pill"));
+            buttons.Append(Ui.TextButton("_Turn Off…", () => window.TurnOff(Machine.Name), "pill"));
+            elsewhere.Child = UnderStatus(buttons);
+            stack.AddNamed(elsewhere, "window");
+        }
         stack.TransitionType = Gtk.StackTransitionType.Crossfade;
 
         slow.ButtonLabel = "_Turn Off…";
@@ -92,6 +106,8 @@ public sealed class MachinePage
 
     public Gtk.Widget Widget => frame;
     public Machine Machine => entry.Machine;
+    /// <summary>False when the machine shows in another program's window.</summary>
+    public bool HasScreen => !Words.HasOwnWindow(Machine.Guest);
     public Gio.SimpleActionGroup Actions { get; }
     public Gio.Menu Menu { get; }
     public string Subtitle => entry.State is EntryState.Running ? Words.Version(Machine) : Words.State(entry);
@@ -118,7 +134,7 @@ public sealed class MachinePage
         bar.AddCssClass("toolbar");
         foreach (var name in Words.Switches(Machine.Guest)) narrowSwitches.Append(MainWindow.SwitchButton(name));
         bar.StartWidget = narrowSwitches;
-        if (Machine.IsPhone)
+        if (Machine.IsAndroid)
         {
             var keys = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
             foreach (var (name, icon, code) in PhoneKeys)
@@ -141,8 +157,8 @@ public sealed class MachinePage
     {
         (narrow, barsShown) = (isNarrow, shown);
         narrowSwitches.Visible = narrow;
-        narrowFullScreen.Visible = narrow && !Machine.IsPhone;   // a phone's buttons need the room; its menu has Full Screen
-        frame.RevealBottomBars = barsShown && (narrow || (Machine.IsPhone && stack.VisibleChildName == "screen"));
+        narrowFullScreen.Visible = narrow && HasScreen && !Machine.IsPhone;   // a phone's buttons need the room; its menu has Full Screen
+        frame.RevealBottomBars = barsShown && (narrow || (Machine.IsAndroid && stack.VisibleChildName == "screen"));
     }
 
     Gio.Menu BuildMenu()
@@ -160,7 +176,7 @@ public sealed class MachinePage
             menu.AppendSection(null, section);
         }
         Section(("_Start", "machine.start"));
-        if (!Machine.IsPhone)
+        if (HasScreen && !Machine.IsPhone)
         {
             var keys = Gio.Menu.New();
             keys.AppendItem(Ui.Item(Machine.IsWindows ? "_Windows Key" : "_Super", "machine.keys", "super"));
@@ -173,7 +189,7 @@ public sealed class MachinePage
             menu.AppendSection(null, section);
             Section(("Send S_ystem Shortcuts", "machine.system-keys"));
         }
-        Section(("Take Screensh_ot", "machine.screenshot"), ("F_ull Screen", "win.fullscreen"));
+        if (HasScreen) Section(("Take Screensh_ot", "machine.screenshot"), ("F_ull Screen", "win.fullscreen"));
         Section(("Shut _Down…", "machine.shut-down"), ("_Turn Off…", "machine.turn-off"));
         Section(("S_ettings", "machine.settings"));
         return menu;
@@ -217,13 +233,53 @@ public sealed class MachinePage
         start.Visible = entry.State == EntryState.Stopped && Machine.Installed;
         start.Label = problem is null ? "_Start" : "_Try Again";
         off.Description = GLib.Functions.MarkupEscapeText(problem ?? (entry.State == EntryState.RunningElsewhere
-            ? "It was started from the command line. Shut it down to start it here." : entry.State == EntryState.Stopped && Machine.Installed ? $"{(Words.Version(Machine) == Words.Title(Machine) ? "" : Words.Version(Machine) + "\n")}{Machine.Cpu} cores, {Machine.MemoryGiB} GB memory, {Machine.DiskGiB} GB storage" : Words.State(entry)), -1);
+            ? "It was started from the command line. Shut it down to start it here." : entry.State == EntryState.Stopped && Machine.Installed ? $"{(Words.Version(Machine) == Words.Title(Machine) ? "" : Words.Version(Machine) + "\n")}{Machine.Cpu} cores, {Machine.MemoryGiB} GB memory{(Machine.Guest == GuestOS.IOS ? "" : $", {Machine.DiskGiB} GB storage")}" : Words.State(entry)), -1);
         starting.Title = GLib.Functions.MarkupEscapeText(entry.State == EntryState.Stopping ? $"Shutting Down “{Words.Title(Machine)}”" : $"Starting “{Words.Title(Machine)}”", -1);
-        starting.Description = entry.State == EntryState.Stopping ? "" : Machine.IsPhone ? "The phone's screen appears here" : "Its screen appears here";
+        starting.Description = entry.State == EntryState.Stopping ? "" : !HasScreen ? $"It opens in {Words.Tool(Machine.Guest)}'s own window" : Machine.IsPhone ? "The phone's screen appears here" : "Its screen appears here";
 
-        stack.VisibleChildName = picture ? "screen" : entry.State is EntryState.Starting or EntryState.Running or EntryState.Stopping ? "starting" : "off";
+        if (!HasScreen)
+        {
+            off.Description += "\n" + AppleWords.Experimental;
+            starting.Description = $"{starting.Description}\n{AppleWords.Experimental}".TrimStart('\n');
+            elsewhere.Title = GLib.Functions.MarkupEscapeText(Words.Title(Machine), -1);
+            elsewhere.Description = $"{Words.State(entry)}\n{AppleWords.OwnWindow(Words.Tool(Machine.Guest))}\n{AppleWords.Experimental}";
+            var lines = services.Apple.ToDo(Machine, running);
+            var pending = services.Apple.InstallPending(Machine);
+            foreach (var list in toDo) list.Show(lines, pending);
+        }
+
+        stack.VisibleChildName = picture ? "screen" : !HasScreen && entry.State == EntryState.Running ? "window" : entry.State is EntryState.Starting or EntryState.Running or EntryState.Stopping ? "starting" : "off";
         ShowBar(narrow, barsShown);
         if (picture && wantsKeyboard) { wantsKeyboard = false; TakeKeyboard(); }
+    }
+
+    /// <summary>Under a status without a screen: its buttons, and what is left to do in macOS.</summary>
+    Gtk.Widget UnderStatus(Gtk.Widget buttons)
+    {
+        var list = new ToDoList(FinishInstall);
+        toDo.Add(list);
+        var box = Gtk.Box.New(Gtk.Orientation.Vertical, 24);
+        box.Append(buttons);
+        var clamp = Adw.Clamp.New();
+        clamp.MaximumSize = 600;
+        clamp.Child = list.Widget;
+        box.Append(clamp);
+        return box;
+    }
+
+    /// <summary>The tool takes the installer out, and this can't be put back from here: so it asks first.</summary>
+    async void FinishInstall()
+    {
+        var tool = Words.Tool(Machine.Guest);
+        var ask = Ui.Question("Is macOS Installed?", $"{tool} then takes Apple's installer out of “{Words.Title(Machine)}”. Do this only after you have seen the macOS desktop.", "macOS _Is Installed", Adw.ResponseAppearance.Suggested, byReturn: false);
+        foreach (var list in toDo) list.Busy = true;   // from here on: a second click would ask again
+        try
+        {
+            if (await Ui.AskAsync(window.Window, ask) != "act") return;
+            window.Toast($"{tool} says: {await services.Apple.FinishInstallAsync(Machine.Name)}");
+        }
+        catch (Exception error) { window.Toast(Ui.Say(error)); }
+        finally { foreach (var list in toDo) list.Busy = false; ShowState(); }
     }
 
     /// <summary>The keyboard goes to the screen, or to Start when it is off.</summary>
@@ -316,4 +372,46 @@ public sealed class MachinePage
     // The window's surface comes back as a plain Gdk.Surface, which Gir.Core won't treat as a Gdk.Toplevel.
     [System.Runtime.InteropServices.DllImport("libgtk-4.so.1")] static extern void gdk_toplevel_inhibit_system_shortcuts(nint toplevel, nint pressed);
     [System.Runtime.InteropServices.DllImport("libgtk-4.so.1")] static extern void gdk_toplevel_restore_system_shortcuts(nint toplevel);
+}
+
+/// <summary>What the person has to do inside macOS, line by line, and the button for when Apple's installer is done.</summary>
+sealed class ToDoList
+{
+    readonly Adw.PreferencesGroup group = Adw.PreferencesGroup.New();
+    readonly List<Adw.ActionRow> rows = [];
+    readonly Gtk.Button done;
+    IReadOnlyList<string> shown = [];
+
+    public ToDoList(Action finished)
+    {
+        done = Ui.TextButton("macOS _is installed", finished);
+        done.Valign = Gtk.Align.Center;
+        group.Title = "To Do in macOS";
+        group.HeaderSuffix = done;
+        Widget = group;
+        group.Visible = false;
+    }
+
+    public Gtk.Widget Widget { get; }
+    public bool Busy { set => done.Sensitive = !value; }
+
+    public void Show(IReadOnlyList<string> lines, bool pending)
+    {
+        done.Visible = pending;
+        group.Visible = lines.Count > 0;
+        if (shown.SequenceEqual(lines)) return;
+        shown = lines;
+        foreach (var row in rows) group.Remove(row);
+        rows.Clear();
+        foreach (var line in lines)
+        {
+            var row = Adw.ActionRow.New();
+            row.UseMarkup = false;
+            row.Title = line;
+            row.TitleLines = 0;
+            row.TitleSelectable = true;   // some of them are commands
+            group.Add(row);
+            rows.Add(row);
+        }
+    }
 }

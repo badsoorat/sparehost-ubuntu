@@ -1,4 +1,5 @@
 using Sparehost.Engine;
+using Sparehost.Engine.Apple;
 
 namespace Sparehost.App;
 
@@ -17,6 +18,14 @@ public static class Words
         _ => "macOS",
     };
 
+    /// <summary>What this machine is called without a name of its own.</summary>
+    public static string Unnamed(Machine machine)
+    {
+        var plain = machine.Clone();
+        plain.DisplayName = null;
+        return Title(plain);
+    }
+
     /// <summary>"Ubuntu 26.04 LTS", "Android 14", "Windows 11"; the system alone before its version is known.</summary>
     public static string Version(Machine machine) => machine.VersionTitle ?? System(machine.Guest);
 
@@ -24,6 +33,15 @@ public static class Words
     {
         GuestOS.MacOS => "macOS", GuestOS.Windows => "Windows 11", GuestOS.IOS => "iOS", GuestOS.Android => "Android", _ => "Ubuntu",
     };
+
+    /// <summary>What the person picks in New Virtual Machine: an iPhone, not its iOS.</summary>
+    public static string Kind(GuestOS os) => os == GuestOS.IOS ? "iPhone" : System(os);
+
+    /// <summary>macOS and iPhone run in the window of someone else's tool: there is no screen here to show or press.</summary>
+    public static bool HasOwnWindow(GuestOS os) => os is GuestOS.MacOS or GuestOS.IOS;
+
+    /// <summary>The name of that tool.</summary>
+    public static string Tool(GuestOS os) => os == GuestOS.MacOS ? MacOffer.Tool : IPhoneKind.ToolName(HostInfo.Current);
 
     /// <summary>The system as a sentence names it: "Windows", not "Windows 11".</summary>
     public static string Short(GuestOS os) => os == GuestOS.Windows ? "Windows" : System(os);
@@ -43,8 +61,7 @@ public static class Words
     {
         GuestOS.Ubuntu => "utilities-terminal-symbolic",
         GuestOS.Windows => "computer-symbolic",
-        GuestOS.Android => "phone-symbolic",
-        GuestOS.IOS => "tablet-symbolic",
+        GuestOS.Android or GuestOS.IOS => "phone-symbolic",
         _ => "sparehost-laptop-symbolic",
     };
 
@@ -59,7 +76,8 @@ public static class Words
     {
         GuestOS.Android => [Engine.Switches.Clipboard, Engine.Switches.Sound, Engine.Switches.Microphone, Engine.Switches.Camera],
         GuestOS.Ubuntu or GuestOS.Windows => [Engine.Switches.Clipboard, Engine.Switches.Sound, Engine.Switches.Microphone],
-        _ => [],
+        GuestOS.MacOS => [Engine.Switches.Sound, Engine.Switches.Microphone, Engine.Switches.Camera],
+        _ => [Engine.Switches.Clipboard],
     };
 
     /// <summary>The ones changed inside the system, so only while it runs.</summary>
@@ -79,13 +97,15 @@ public static class Words
     /// <summary>What a switch says under its title in Preferences.</summary>
     public static string Explain(string name, GuestOS os) => (name, os) switch
     {
-        (Engine.Switches.Clipboard, GuestOS.Android) => "Copy text on this computer or the phone, paste it on the other. Pictures and files don't cross.",
+        (Engine.Switches.Clipboard, GuestOS.Android or GuestOS.IOS) => "Copy text on this computer or the phone, paste it on the other. Pictures and files don't cross.",
         (Engine.Switches.Clipboard, GuestOS.Windows) => "Copy on this computer or in Windows, paste in the other",
         (Engine.Switches.Clipboard, _) => "Copy on this computer or in Ubuntu, paste in the other. Text and pictures.",
         (Engine.Switches.Sound, _) => "Plays through this computer's speakers",
         (Engine.Switches.Microphone, GuestOS.Android) => "Apps on the phone hear this computer's microphone",
         (Engine.Switches.Microphone, GuestOS.Windows) => "Apps in Windows hear this computer's microphone",
+        (Engine.Switches.Microphone, GuestOS.MacOS) => "Apps in macOS hear this computer's microphone",
         (Engine.Switches.Microphone, _) => "Hears this computer's microphone, for meetings and dictation",
+        (Engine.Switches.Camera, GuestOS.MacOS) => "Apps in macOS see this computer's camera",
         (Engine.Switches.Camera, _) => "Apps on the phone see this computer's camera",
         (Engine.Switches.Passwordless, GuestOS.Windows) => "Removes its password: it signs in by itself when it starts",
         (Engine.Switches.Passwordless, _) => "Removes its password: it logs in by itself, and admin commands don't ask",

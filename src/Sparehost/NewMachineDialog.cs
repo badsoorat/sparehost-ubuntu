@@ -1,18 +1,19 @@
 using Sparehost.Engine;
+using Sparehost.Engine.Apple;
 
 namespace Sparehost.App;
 
 /// <summary>New Virtual Machine: pick a system, then only what that system needs. Create hands it to the library and Home shows its progress.</summary>
-public sealed class NewMachineDialog
+public sealed partial class NewMachineDialog
 {
-    // What can be made here comes first. macOS and iOS can't, but a person who knows the Mac app looks for them, so they say why.
+    // The experimental ones come last. On a computer that can't have them they stay, and say why.
     static readonly GuestOS[] Systems = [GuestOS.Ubuntu, GuestOS.Windows, GuestOS.Android, GuestOS.MacOS, GuestOS.IOS];
 
     readonly AppServices services;
     readonly MainWindow window;
     readonly Adw.Dialog dialog = Adw.Dialog.New();
     readonly Adw.PreferencesPage page = Adw.PreferencesPage.New();
-    readonly Gtk.Button create;
+    readonly Gtk.Button create, cancel;
     readonly List<Adw.PreferencesGroup> groups = [];
     GuestOS system;
     string? unavailable;
@@ -33,13 +34,14 @@ public sealed class NewMachineDialog
         dialog.ContentWidth = 640;
         dialog.ContentHeight = 700;
 
-        var cancel = Ui.TextButton("_Cancel", () => dialog.Close());
+        cancel = Ui.TextButton("_Cancel", () => dialog.Close());
         create = Ui.TextButton("C_reate", Create, "suggested-action");
         var header = Adw.HeaderBar.New();
         header.ShowStartTitleButtons = header.ShowEndTitleButtons = false;
         header.PackStart(cancel);
         header.PackEnd(create);
         dialog.DefaultWidget = create;
+        dialog.OnClosed += (_, _) => closed.Cancel();
 
         page.Add(Tiles(first ?? GuestOS.Ubuntu));
         var frame = Adw.ToolbarView.New();
@@ -70,16 +72,20 @@ public sealed class NewMachineDialog
             var icon = Ui.Icon(Words.Icon(os), 32, "dim-label");
             icon.MarginBottom = 6;
             words.Append(icon);
-            words.Append(Ui.Label(Words.System(os), "heading"));
-            words.Append(Ui.Label(here ? From(os) : os is GuestOS.MacOS or GuestOS.IOS ? "Needs\na Mac" : "Not on this\ncomputer", "caption", "dim-label"));
-            ((Gtk.Label)words.GetLastChild()!).Justify = Gtk.Justification.Center;
+            words.Append(Ui.Label(Words.Kind(os), "heading"));
+            var apple = Words.HasOwnWindow(os);
+            var line = here && apple ? Ui.Label("Experimental", "caption", "tag") : Ui.Label(here ? From(os) : apple ? "Needs Intel\nor AMD" : "Not on this\ncomputer", "caption", "dim-label");
+            line.Justify = Gtk.Justification.Center;
+            line.Halign = Gtk.Align.Center;
+            words.Append(line);
             var tile = Gtk.ToggleButton.New();
             tile.Child = words;
             tile.WidthRequest = 96;
             tile.AddCssClass("card");
             tile.AddCssClass("kind-tile");
-            Ui.Name(tile, Words.System(os));
-            Ui.Describe(tile, here ? From(os).Replace('\n', ' ') : services.Unavailable(os)!);
+            if (!here) tile.AddCssClass("not-here");
+            Ui.Name(tile, Words.Kind(os));
+            Ui.Describe(tile, here ? apple ? "Experimental" : From(os).Replace('\n', ' ') : services.Unavailable(os)!);
             if (group is null) group = tile; else tile.SetGroup(group);
             tile.Active = os == first;
             tile.OnToggled += (_, _) => { if (tile.Active) Choose(os); };
@@ -96,7 +102,7 @@ public sealed class NewMachineDialog
 
     static string From(GuestOS os) => os switch
     {
-        GuestOS.Windows => "Your own\nlicence", GuestOS.Android => "From Google\nFree", GuestOS.Ubuntu => "From Canonical\nFree", _ => "From Apple\nFree",
+        GuestOS.Windows => "Your own\nlicence", GuestOS.Android => "From Google\nFree", _ => "From Canonical\nFree",
     };
 
     void Choose(GuestOS os)
@@ -122,7 +128,12 @@ public sealed class NewMachineDialog
         foreach (var group in groups) page.Remove(group);
         groups.Clear();
         ready = false;
+        var apple = unavailable is null && Words.HasOwnWindow(system);
+        // The notice has its own two buttons, and nothing to create yet.
+        create.Visible = cancel.Visible = !apple || services.Apple.Agreed;
         if (unavailable is { } why) Explain(why);
+        else if (apple && !services.Apple.Agreed) Notice();
+        else if (apple) AppleForm();
         else if (system == GuestOS.Android && !services.AndroidTerms.Agreed) Terms();
         else Form();
         UpdateCreate();
@@ -143,7 +154,7 @@ public sealed class NewMachineDialog
         var status = Adw.StatusPage.New();
         status.AddCssClass("compact");
         status.IconName = Words.Icon(system);
-        status.Title = $"{Words.System(system)} Can't Be Made Here";
+        status.Title = $"{Words.Kind(system)} Can't Be Made Here";
         status.Description = why;
         Group().Add(status);
     }
@@ -207,16 +218,17 @@ public sealed class NewMachineDialog
         }
         if (system == GuestOS.Windows) Disc(first);
 
-        var about = Group();
-        about.Add(system switch
+        if (system != GuestOS.IOS) Group().Add(system switch
         {
             GuestOS.Android => Info("With Google Play", "Sign in with a Google Account on the phone to get apps. No lock screen, so it is always ready."),
             GuestOS.Windows => Info("Sets itself up", "Installs with no window. Local account, no password."),
+            GuestOS.MacOS => Info("Apple's installer needs you", $"Sparehost makes the virtual machine. You then install macOS in it, in {Words.Tool(system)}'s own window. The steps are shown."),
             _ => Info("Sets itself up", "Installs with no window, from Canonical's own disk. Its own account, no password."),
         });
 
-        Space(Group());
-        Options(Group());
+        var space = Group();
+        Space(space);
+        Options(system == GuestOS.IOS ? space : Group());   // an iPhone has nothing but warnings there, usually none
     }
 
     // MARK: Windows' disc
@@ -329,6 +341,20 @@ public sealed class NewMachineDialog
 
     void Space(Adw.PreferencesGroup group)
     {
+        (download, need, level, spaceRow) = (null, null, null, null);
+        // An iPhone that exists is linked: nothing is downloaded and it takes no room.
+        if (system != GuestOS.IOS) Room(group);
+        diskNote = Info("", "");
+        diskNote.AddPrefix(Ui.Icon("dialog-error-symbolic", 16, "error"));
+        memoryNote = Info("", "");
+        memoryNote.AddPrefix(Ui.Icon("dialog-warning-symbolic", 16, "warning"));
+        group.Add(diskNote);
+        group.Add(memoryNote);
+        UpdateSpace();
+    }
+
+    void Room(Adw.PreferencesGroup group)
+    {
         download = Info("Download", "");
         group.Add(download);
         need = Ui.Label("", "dim-label", "numeric");
@@ -354,26 +380,23 @@ public sealed class NewMachineDialog
         row.Focusable = false;
         group.Add(row);
         spaceRow = row;
-        diskNote = Info("", "");
-        diskNote.AddPrefix(Ui.Icon("dialog-error-symbolic", 16, "error"));
-        memoryNote = Info("", "");
-        memoryNote.AddPrefix(Ui.Icon("dialog-warning-symbolic", 16, "warning"));
-        group.Add(diskNote);
-        group.Add(memoryNote);
-        UpdateSpace();
     }
 
     void UpdateSpace()
     {
-        if (download is null || need is null || level is null) return;
+        if (diskNote is null) return;
         var plan = Plan;
-        var from = system switch { GuestOS.Windows => "Microsoft", GuestOS.Android => "Google", _ => "Canonical" };
-        download.Subtitle = plan.DownloadBytes == 0 ? "Nothing to download" : $"About {Words.Gb(plan.DownloadBytes)} from {from}";
-        need.SetText($"Needs {Math.Ceiling(plan.NeededBytes / 1e9):0} GB · {Math.Floor(plan.FreeBytes / 1e9):0} GB available");
-        Ui.Name(spaceRow!, $"Disk space: {need.GetText()}");
-        level.Value = plan.FreeBytes > 0 ? Math.Min(1, (double)plan.NeededBytes / plan.FreeBytes) : 1;
-        if (plan.Blocked) level.AddCssClass("short"); else level.RemoveCssClass("short");
-        diskNote!.Title = plan.DiskWarning ?? "";
+        if (download is not null && need is not null && level is not null)
+        {
+            var from = system switch { GuestOS.Windows => "Microsoft", GuestOS.Android => "Google", _ => "Canonical" };
+            download.Subtitle = system == GuestOS.MacOS ? "About 1 GB from Apple now, the rest while you install macOS"
+                : plan.DownloadBytes == 0 ? "Nothing to download" : $"About {Words.Gb(plan.DownloadBytes)} from {from}";
+            need.SetText($"Needs {Math.Ceiling(plan.NeededBytes / 1e9):0} GB · {Math.Floor(plan.FreeBytes / 1e9):0} GB available");
+            Ui.Name(spaceRow!, $"Disk space: {need.GetText()}");
+            level.Value = plan.FreeBytes > 0 ? Math.Min(1, (double)plan.NeededBytes / plan.FreeBytes) : 1;
+            if (plan.Blocked) level.AddCssClass("short"); else level.RemoveCssClass("short");
+        }
+        diskNote.Title = plan.DiskWarning ?? "";
         diskNote.Visible = plan.DiskWarning is not null;
         memoryNote!.Title = plan.MemoryWarning ?? "";
         memoryNote.Visible = plan.MemoryWarning is not null;
@@ -385,18 +408,19 @@ public sealed class NewMachineDialog
         var plan = Plan;
         var expander = Adw.ExpanderRow.New();
         expander.Title = "Options";
-        void Summary() => expander.Subtitle = $"{cores ?? plan.Cores.Recommended} cores, {memory ?? plan.MemoryGiB.Recommended} GB memory, {storage ?? plan.StorageGiB.Recommended} GB storage";
+        void Summary() => expander.Subtitle = $"{cores ?? plan.Cores.Recommended} cores, {memory ?? plan.MemoryGiB.Recommended} GB memory{(system == GuestOS.IOS ? "" : $", {storage ?? plan.StorageGiB.Recommended} GB storage")}";
         Summary();
-        expander.AddRow(Sizes.Row("Cores", "", plan.Cores, plan.Cores.Recommended, 1, v => { cores = v; Summary(); }));
-        expander.AddRow(Sizes.Row("Memory", " GB", plan.MemoryGiB, plan.MemoryGiB.Recommended, 1, v =>
+        expander.AddRow(Sizes.Row("Cores", "", plan.Cores, cores ?? plan.Cores.Recommended, 1, v => { cores = v; Summary(); }));
+        expander.AddRow(Sizes.Row("Memory", " GB", plan.MemoryGiB, memory ?? plan.MemoryGiB.Recommended, 1, v =>
         {
             memory = v;
             Summary();
             if (services.Sizes.MemoryCaution(v) is { } caution) { memoryNote!.Title = caution; memoryNote.Visible = true; } else UpdateSpace();
         }));
-        var disk = Sizes.Row("Storage", " GB", plan.StorageGiB, plan.StorageGiB.Recommended, system == GuestOS.Android ? 2 : 16, v => { storage = v; Summary(); });
-        disk.Subtitle += "\n" + (system == GuestOS.Android ? "Takes only what the phone uses. It can be raised once later, not lowered." : "Takes only what it uses. It can be raised later, not lowered.");
-        expander.AddRow(disk);
+        var disk = Sizes.Row("Storage", " GB", plan.StorageGiB, storage ?? plan.StorageGiB.Recommended, system == GuestOS.Android ? 2 : 16, v => { storage = v; Summary(); });
+        disk.Subtitle += "\n" + (system == GuestOS.Android ? "Takes only what the phone uses. It can be raised once later, not lowered." : "Takes only what it uses. It can be raised later, not lowered.")
+            + (system == GuestOS.MacOS ? " macOS then needs three commands typed inside it." : "");
+        if (system != GuestOS.IOS) expander.AddRow(disk);   // chosen in the tool when the phone was made
         if (system == GuestOS.Ubuntu || (system == GuestOS.Windows && !discIsFile))
         {
             var keep = Adw.SwitchRow.New();
@@ -415,7 +439,7 @@ public sealed class NewMachineDialog
     {
         var disc = system != GuestOS.Windows || (discIsFile ? discFile is not null
             : Uri.TryCreate(discAddress, UriKind.Absolute, out var address) && address.Scheme == Uri.UriSchemeHttps);
-        create.Sensitive = ready && name.Trim().Length > 0 && disc && !Plan.Blocked;
+        create.Sensitive = ready && name.Trim().Length > 0 && disc && !Plan.Blocked && (!Words.HasOwnWindow(system) || AppleReady);
     }
 
     void Create()
@@ -428,6 +452,7 @@ public sealed class NewMachineDialog
             Cpus = cores, MemoryGiB = memory, DiskGiB = storage, KeepInstaller = keepDownload,
             IsoPath = windows && discIsFile ? discFile : null, IsoUrl = windows && !discIsFile ? discAddress : null,
         };
+        if (system == GuestOS.IOS) request = request.Linking(linked!.Folder);
         try
         {
             services.Library.Create(request);

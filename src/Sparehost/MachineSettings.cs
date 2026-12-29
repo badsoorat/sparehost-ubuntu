@@ -1,4 +1,5 @@
 using Sparehost.Engine;
+using Sparehost.Engine.Apple;
 
 namespace Sparehost.App;
 
@@ -43,8 +44,8 @@ sealed class MachineSettings
         name.OnApply += (_, _) =>
         {
             var text = name.GetText().Trim();
-            window.SetName(machine.Name, text == Words.Usual(machine.Guest, machine.DeviceName) ? "" : text);
-            Page.Title = text.Length == 0 ? Words.Usual(machine.Guest, machine.DeviceName) : text;
+            window.SetName(machine.Name, text == Words.Unnamed(machine) ? "" : text);
+            Page.Title = text.Length == 0 ? Words.Unnamed(machine) : text;
         };
         group.Add(name);
         if (machine.DeviceName is { } device) group.Add(Fact("Device", device));
@@ -72,9 +73,16 @@ sealed class MachineSettings
         foreach (var name in Words.Switches(machine.Guest))
         {
             var words = Words.Explain(name, machine.Guest);
-            // Sound and what it hears are wired up when a machine starts.
-            if (Running is not null && name != Switches.Clipboard) words += words.EndsWith('.') ? " Applies the next time it starts." : ". Applies the next time it starts.";
+            // Sound and what it hears are wired up when a machine starts. A macOS machine takes its camera at once.
+            if (Running is not null && name != Switches.Clipboard && !(name == Switches.Camera && machine.Guest == GuestOS.MacOS)) words += words.EndsWith('.') ? " Applies the next time it starts." : ". Applies the next time it starts.";
             group.Add(PreferencesDialog.Switch(Words.Switch(name).Title, words, services.Switches.IsOn(machine, name), on => Set(name, on)));
+        }
+        // What the tool that runs it always does: shown as it is, with the reason why it can't be moved.
+        foreach (var feature in AppleFeatures.Of(machine.Guest, services.Host).Where(feature => feature.State == FeatureState.AlwaysOn))
+        {
+            var row = PreferencesDialog.Switch(feature.Name, feature.Words, true, _ => { });
+            row.Sensitive = false;
+            group.Add(row);
         }
         return group;
     }
@@ -178,10 +186,15 @@ sealed class MachineSettings
         memory = Sizes.Row("Memory", " GB", plan.MemoryGiB, machine.MemoryGiB, 1, v => { Caution(memory!, plan, v); Later("memory", () => services.Sizes.Save(machine.Name, memoryGiB: v)); });
         Caution(memory, plan, machine.MemoryGiB);
         group.Add(memory);
+        if (machine.Guest == GuestOS.IOS)
+        {
+            group.Add(Fact("Storage", AppleFeatures.Of(machine.Guest, services.Host).First(feature => feature.Name == "Storage").Words));
+            return group;
+        }
         var storage = Sizes.Row("Storage", " GB", plan.StorageGiB, machine.DiskGiB, machine.IsAndroid ? 2 : 16, v => Later("storage", () => services.Sizes.Save(machine.Name, storageGiB: v)));
         storage.Subtitle = machine.IsAndroid
             ? "The most it can fill. It can be raised once, not lowered: Android can't give storage back."
-            : "The most it can fill. It can be raised, not lowered.";
+            : "The most it can fill. It can be raised, not lowered." + (machine.Guest == GuestOS.MacOS ? " macOS then needs three commands typed inside it." : "");
         group.Add(storage);
         return group;
     }

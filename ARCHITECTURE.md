@@ -48,6 +48,8 @@ One program, `sparehost`. With no arguments it is the app; with arguments it is 
    private one for tests (the Mac app has the same switch). Text and pictures; files never cross.
 10. **Android** uses Google's own Android Emulator, downloaded from Google by the person's own computer after they
     agree to Google's terms (we never ship Google's files). No window of its own: its screen comes over its gRPC line.
-11. **macOS and iOS** are listed but can't be made here; the app says why (`AppleKind`).
+11. **macOS and iPhone** machines are made and run by tools the person installs themselves: `reims-ctl` and
+    `vphone-linux` (`src/Sparehost.Engine/Apple/`: `MacKind`, `IPhoneKind`). Sparehost only gives them commands and reads
+    their answers; the screens are in the tools' own windows. Intel and AMD only. Experimental. Never started on a real PC.
 12. **Updates**: the app checks a feed once a day, downloads the new .deb, checks its Ed25519 signature, and installs
     it when the app quits, through a small helper that only installs a correctly signed Sparehost package.

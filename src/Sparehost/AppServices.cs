@@ -15,6 +15,7 @@ public sealed class AppServices : IDisposable
     public required IUpdates Updates { get; init; }
     public required ICatalog Catalog { get; init; }
     public required IAndroidTerms AndroidTerms { get; init; }
+    public required IAppleDesk Apple { get; init; }
     /// <summary>Why this computer can't make that kind; null when it can.</summary>
     public required Func<GuestOS, string?> Unavailable { get; init; }
     public HostInfo Host { get; init; } = HostInfo.Current;
@@ -50,7 +51,7 @@ public sealed class AppServices : IDisposable
                 library.Raise();
                 return library.Running(machine.Name) is { } running && !await running.ApplySwitchAsync(name, on) ? "Applies the next time it starts." : null;
             },
-            Settings = new DemoSettings(), Updates = new DemoUpdates(), Catalog = new DemoCatalog(), AndroidTerms = new DemoTerms(options),
+            Settings = new DemoSettings(), Updates = new DemoUpdates(), Catalog = new DemoCatalog(), AndroidTerms = new DemoTerms(options), Apple = new DemoApple(options),
             Unavailable = os => os switch
             {
                 GuestOS.MacOS or GuestOS.IOS => Kinds.For(os).Unavailable(HostInfo.Current),
@@ -72,7 +73,7 @@ public sealed class AppServices : IDisposable
         var services = new AppServices
         {
             Library = library, Switches = switches, Sizes = new EngineSizes(host, library, desk), Settings = new EngineSettings(settings),
-            Inside = new EngineInside(store), Catalog = new EngineCatalog(desk), Updates = new EngineUpdates(updater), Updater = updater, AndroidTerms = new EngineTerms(desk),
+            Inside = new EngineInside(store), Catalog = new EngineCatalog(desk), Updates = new EngineUpdates(updater), Updater = updater, AndroidTerms = new EngineTerms(desk), Apple = new EngineApple(host),
             Unavailable = os => Kinds.For(os).Unavailable(host.Info),
             SetSwitch = async (machine, name, on) => (await library.SetAsync(machine.Name, name, on ? "on" : "off")).Note,
             RequestOf = job => ((SetupJob)job).Request,

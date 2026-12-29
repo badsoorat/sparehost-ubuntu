@@ -130,20 +130,21 @@ public sealed class Library : ILibrary
         if (ReferenceEquals(before, seen)) Changed?.Invoke();   // nothing in the list changed, but its picture or its screen did
     }
 
+    /// <summary>Returns when it is off. Throws Failure when it couldn't be shut down or turned off, and is still on.</summary>
     public async Task StopAsync(string name, bool force = false)
     {
         MachineHost? own;
         lock (gate) own = Own(name);
         if (own is not null)
         {
-            if (force) await own.TurnOffAsync();
-            else if (own.State != RunState.Stopping) await own.RequestStopAsync();
-            await own.Stopped;
+            if (force) { await own.TurnOffAsync(); await own.Stopped; return; }
+            if (own.State != RunState.Stopping) await own.RequestStopAsync();
+            await own.ShutDownAsync();
             return;
         }
         if (!store.IsRunning(name)) return;
         await Mailbox.AskAsync(MachineSettings.HostControl(store, name), "stop", new Dictionary<string, string> { ["force"] = force ? "true" : "false" }, TimeSpan.FromSeconds(30), () => store.IsRunning(name));
-        while (store.IsRunning(name)) await Task.Delay(200);
+        await MachineHost.ShutDownElsewhereAsync(store, name, canRefuse: !force && Readable(name)?.Guest is null or GuestOS.MacOS or GuestOS.IOS);
         Refresh();
     }
 
@@ -198,12 +199,13 @@ public sealed class Library : ILibrary
             if (Own(name) is not null || store.IsRunning(name)) throw new Failure($"“{name}” is on. Shut it down first.");
             setups.Remove(name);
         }
-        await Task.Run(() =>
+        await Task.Run(async () =>
         {
             if (Directory.Exists(folder))
             {
                 // Held while its files go, so nothing starts it half way. The file that makes it a machine goes first.
                 using var running = FileLock.Attempt(store.RuntimeLock(name)) ?? throw new Failure($"“{name}” is on. Shut it down first.");
+                if (Readable(name) is { } machine) await Kinds.DeletingAsync(kinds(machine.Guest), machine, host);
                 try { File.Delete(Path.Combine(folder, "machine.json")); Directory.Delete(folder, recursive: true); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new Failure($"Some of its files couldn't be deleted: {e.Message}"); }
             }
@@ -211,6 +213,13 @@ public sealed class Library : ILibrary
             marks.Forget(name);
         });
         Refresh();
+    }
+
+    /// <summary>Null when its file is missing or can't be read; such a machine can still be deleted.</summary>
+    Machine? Readable(string name)
+    {
+        try { return store.Exists(name) ? store.Load(name) : null; }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or Failure) { return null; }
     }
 
     /// <summary>The name its tab shows; empty or null goes back to its system's name. The folder's name stays its ID.</summary>
@@ -237,7 +246,9 @@ public sealed class Library : ILibrary
         var machine = store.Load(name);
         if (!machine.Installed) throw new Failure($"“{name}” is still being set up. Change its sizes when that's done.");
         var most = Math.Max(2, host.Info.Cores);
-        if (cores is { } count && (count < 2 || count > most)) throw new Failure($"“{name}” can have 2 to {most} cores on this computer.");
+        var fewest = ResourcePlan.NeedsOf(machine.Guest, host.Info).MinimumCores;
+        most = Math.Max(fewest, most);
+        if (cores is { } count && (count < fewest || count > most)) throw new Failure($"“{name}” can have {fewest} to {most} cores on this computer.");
         if (memoryGiB is { } memory && ResourcePlan.MemoryRefusal(machine, memory, host.Info.MemoryBytes) is { } tooMuch) throw new Failure(tooMuch);
         if (storageGiB is { } storage && storage != machine.DiskGiB
             && (machine.IsAndroid ? Android.AndroidStorage.Refusal(store, machine, storage) : ResourcePlan.StorageRefusal(machine.Guest, storage, machine.DiskGiB, DiskSpace.Free(store.Root))) is { } no) throw new Failure(no);

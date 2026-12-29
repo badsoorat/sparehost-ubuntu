@@ -360,7 +360,7 @@ public sealed class SetupCard : Card
 
     async void Stop()
     {
-        var dialog = Ui.Question($"Stop Setting Up “{title}”?", "An unfinished download is deleted. You can set it up again later.", "_Stop", Adw.ResponseAppearance.Destructive);
+        var dialog = Ui.Question($"Stop Setting Up “{title}”?", Words.HasOwnWindow(job.Os) ? "You can set it up again later." : "An unfinished download is deleted. You can set it up again later.", "_Stop", Adw.ResponseAppearance.Destructive);
         dialog.SetResponseLabel("cancel", "_Keep Going");
         if (await Ui.AskAsync(window.Window, dialog) == "act") job.Cancel();
     }

@@ -14,7 +14,8 @@ Version 0.1.0 is a first release. Read "What was tested" before you rely on it.
   says so there.
 - **Windows 11 machines** from your own Windows disc file (or Microsoft's download), installed hands-off, with the
   security chip and Secure Boot that Windows 11 asks for. You need your own licence.
-- **macOS and iOS** machines need a Mac. The window says so and points to the Mac app.
+- **macOS and iPhone machines, experimental** and never started on a real PC, on Intel and AMD computers, through
+  tools you install yourself. See "[macOS and iPhone: experimental](#macos-and-iphone-experimental)".
 - Per machine: shared clipboard (text and pictures) while it is open in the window, sound, microphone (off until
   you turn it on), memory and storage, "passwordless" and "keep awake" switches. A phone's camera uses this
   computer's webcam (off until you turn it on).
@@ -55,6 +56,61 @@ Found by a second check after the release. None damages a machine's disk; each c
 - If the app is told to end at the very moment a machine starts, it can stay behind without a window. `pkill sparehost`
   ends it.
 - The shared clipboard: see the table above.
+
+## macOS and iPhone: experimental
+
+**Experimental. Never started on a real PC.** This part is in the code since 30 December 2026 and not in the 0.1.0 package. It
+has not been tried on an Intel or AMD computer yet. It was written from reading each tool's own source and tested only against
+stand-in scripts that answer the way the tools are documented to. Expect it to fail in ways nobody has seen yet.
+
+What it is:
+
+- Sparehost contains nothing from Apple: no macOS, no iOS, no key, no picture. It contains none of the tools below
+  either. You install a tool yourself from its own page. Sparehost then runs that tool's own commands and shows what
+  they say. When you press Create, the tool (not Sparehost) downloads Apple's files from Apple to your computer.
+- Apple's licence allows macOS and iOS only on Apple's own hardware. Running them on a PC is outside that licence, and
+  that choice is yours. The window shows this notice once and asks before it makes the first one. `sparehost create`
+  refuses until a person has agreed in the window.
+- The tools are other people's projects: young, unsigned and changing week by week. Sparehost was written for one
+  version of each and says so when it finds an older one.
+- No App Store and no Apple ID sign-in on the iPhone: the tool has neither. In macOS they were not tried: don't
+  expect them to work.
+- Only on an Intel or AMD processor. On an Arm computer the two choices are greyed out with the reason.
+
+| Machine | The tool you install | What happens |
+|---|---|---|
+| macOS 14, 15 or 26 | `reims-ctl`, version 2026-12-28 or newer, from <https://github.com/steelbrain/reims-vgpu> | Sparehost checks the computer (80 GB of free disk space, 8 GB of memory or more), has the tool download macOS's installer and make the machine, and starts and stops it. Apple's installer then needs you: four steps, shown in the window. Ubuntu's own Linux is older than 7.2 (every Ubuntu before 26.10), so the tool can only use its plain graphics there: macOS runs without graphics acceleration, slowly, and Sparehost says so before it makes one. |
+| iPhone (real iOS, not a simulator) | `vphone-linux`, v0.9.1, from <https://github.com/YahiaAngelo/vphone-linux> | You make the phone in the tool yourself, because its setup asks for an administrator's password in a terminal (`./setup/setup.sh`, then `./setup/create-vm.sh`). Sparehost then links that phone, starts it and stops it. The tool needs Ubuntu 25.04 or newer and asks for 8 or more processor threads and 16 GB of memory. |
+
+What each has. "Built" means the code and its tests exist; none of it has met the real tool.
+
+| | macOS | iPhone |
+|---|---|---|
+| Screen | In the tool's own window, not in a Sparehost tab | The same |
+| Shared clipboard | None: `reims-ctl` has no clipboard sharing | Built: text only, both ways, off until you turn it on |
+| Sound | Built: on or off, from the next start | Always on: the tool has no switch |
+| Microphone | Built: off until you turn it on, from the next start | None: the tool's sound device has no input |
+| Camera | Built: off until you turn it on, at once | None: the tool has no camera |
+| Setup by itself | Part: download and machine yes, Apple's installer needs you | None: you make the phone in the tool and link it |
+| Memory, processors | Built: from the next start | Built: given to the tool at every start; 8 GB at least |
+| Storage | Built: chosen when made, can be raised later (macOS then needs three commands typed inside it) | None: chosen in the tool when the phone is made |
+
+Not yet: the screen inside a Sparehost tab, typing and clicking from `sparehost action`, a clipboard for macOS,
+pictures on the iPhone's clipboard.
+
+```bash
+sparehost create mac --macos --version tahoe --memory 8 --disk 128
+sparehost start mac                            # opens in reims-ctl's own window; then do the four steps
+sparehost ask mac finish-install               # after you see the macOS desktop
+sparehost create phone --ios --phone work     # link the tool's phone "work"
+sparehost start phone
+sparehost stop phone
+```
+
+For developers: `SPAREHOST_REIMS_CTL` and `SPAREHOST_VPHONE` say where a tool is (the tests point them at the stand-ins
+in `tests/standins/`). `SPAREHOST_TEST_PRETEND_X64=1` makes Sparehost treat an Arm computer as Intel/AMD, only so the
+screens can be looked at there. It makes nothing work, and it also changes which files the other machine types
+fetch: don't set it on a computer you use.
 
 ## Good to know before you trust a machine
 
