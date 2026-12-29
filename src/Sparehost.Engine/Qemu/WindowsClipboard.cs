@@ -220,6 +220,8 @@ static class WindowsPropertyList
         readonly int place, mark;
         readonly long count, top, table;
         int parts;
+        /// <summary>Bytes copied out so far. A list may name one large part many times, so the parts' count alone doesn't bound the memory.</summary>
+        long copied;
 
         public Reader(ReadOnlySpan<byte> data)
         {
@@ -255,6 +257,8 @@ static class WindowsPropertyList
             }
             var length = low;
             if (low == 15) { var size = 1 << Math.Min(data[at] & 15, 3); length = checked((int)Number(at + 1, size)); at += 1 + size; }
+            // Never more than a few times the message itself, however often it names the same part.
+            if (kind is 4 or 5 or 6 && (length < 0 || (copied += kind == 6 ? 2L * length : length) > 4L * data.Length + 4096)) throw new InvalidDataException();
             switch (kind)
             {
                 case 4: return data.Slice(at, length).ToArray();

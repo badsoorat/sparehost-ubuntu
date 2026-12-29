@@ -40,7 +40,8 @@ Tested by the maker on one computer: Ubuntu 26.04 on an Arm processor, itself ru
 | Shared clipboard | Computer to machine: seen working in the window, with the real desktop clipboard. Machine to computer: worked in tests with a stand-in clipboard; with the real desktop clipboard it was only tried by command, and the desktop refused it (it wants a real key or mouse press first). After such a refusal, copies from the computer stop crossing until the next copy made inside the machine |
 | Sound, microphone, webcam | The devices are there; no sound was listened to, no microphone or webcam was tried |
 | Mouse wheel inside a machine | Sent, never seen to scroll |
-| An update signed with the real key, from this page | Not tried before 0.1.0 was published |
+| An update signed with the real key, from this page | Tried after 0.1.0 was published: an older build found 0.1.0 here, checked it and installed it when the app quit, with no password |
+| Logging out with a machine running | The app holds the logout back, and when told to end it shuts its machines down first. Tried by ending the app's processes; a real logout was not tried |
 
 ## Install
 
